@@ -91,7 +91,7 @@
 
   // 牛和馬：選好了就開心，沒得吃就睡著；用哪一版，哪一隻就大一點
   function drawDuo() {
-    const mood = { now: entry() ? 'happy' : now < 0 && db.diet !== null ? 'sleep' : 'look', log: db.log.length ? 'happy' : 'sleep', set: 'look' };
+    const mood = { hello: 'look', now: entry() ? 'happy' : now < 0 && db.diet !== null ? 'sleep' : 'look', log: db.log.length ? 'happy' : 'sleep', set: 'look' };
     for (const p in mood) {
       const page = $('p-' + p); page.classList.toggle('pro', db.pro);
       for (const who of ['cow', 'horse']) { const img = page.querySelector('.' + who), src = `img/${who}-${mood[p]}.webp`; if (img.getAttribute('src') !== src) img.src = src; }
@@ -203,7 +203,7 @@
     drawRate(); drawTune(); drawCard(print); drawLog(); drawSet();
   }
   function go(p) {
-    for (const k of ['now', 'log', 'set']) $('p-' + k).hidden = k !== p;
+    for (const k of ['hello', 'now', 'log', 'set']) $('p-' + k).hidden = k !== p;
     document.querySelectorAll('nav button').forEach((b) => (b.dataset.go === p ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
     scrollTo(0, 0);
   }
@@ -222,6 +222,9 @@
 
   // 換天或放太久再打開，就重新想一道
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !entry() && (ctx.day !== today() || Date.now() - startedAt > 6e5)) { want = 0; start(); drawAll(true); } });
-  save(); start(); drawAll(); go('now');
+  // 登入了才能用。沒登入過，或舊版登入過、還沒按同意的，先到登入畫面（登入在 cloud.js）
+  let hello = true; try { hello = !localStorage.getItem('niuma-v1-cloud') || !localStorage.getItem('niuma-v1-ok'); } catch { /* 存不了東西的手機，登入也記不住 */ }
+  addEventListener('niuma:hello', () => go('hello'));
+  save(); start(); drawAll(); go(hello ? 'hello' : 'now');
   for (const n of ['cow-happy', 'horse-happy']) new Image().src = `img/${n}.webp`; // 先載好，選好的時候才不會閃一下
 }
