@@ -33,10 +33,10 @@
   }
   load();
 
-  let ctx, now = -1, line = '', gone = [], want = 0, mate = 0, startedAt = 0; // gone：這次換掉的，可以回頭挑。mate：一起吃的人的忌口
+  let ctx, trio = [], line = '', gone = [], from = 0, want = 0, mate = 0, startedAt = 0; // trio：現在給的三道。gone：這次換掉的，可以回頭挑。mate：一起吃的人的忌口
   const entry = () => { const x = db.log[db.log.length - 1]; return x && Date.now() - x.at < 216e5 ? x : null; }; // 打卡 6 小時內都算這一餐
 
-  function start() { // 重新想一道
+  function start() { // 重新想三道
     gone = []; mate = 0; startedAt = Date.now(); begin();
   }
   function begin() {
@@ -45,21 +45,24 @@
     next();
   }
   function next() {
-    ctx.want = E.WANT[want][1]; ctx.cap = E.CAP[db.cap][1];
-    now = E.next(ctx, sc); line = now < 0 ? '' : why(E.dishes[now]);
+    ctx.from = E.FROM[from][1]; ctx.want = E.WANT[want][1]; ctx.cap = E.CAP[db.cap][1];
+    trio = E.three(ctx, sc); line = why(trio.map((i) => E.dishes[i]));
   }
 
   // ---- 畫面 ----
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-  const C = ['sky', 'pink', 'butter', 'peach', 'mint', 'lilac']; // 每種餐點一個顏色，照「想吃哪種」的順序
-  const tone = (d) => C[d ? [3, 2, 1, 4, 5].find((i) => E.BITS[d.id] & E.WANT[i][1]) || 0 : 0];
-  const chips = (box, names, on, tap) => box.replaceChildren(...names.map((t, i) => { const b = el('button', { className: C[i], textContent: t, onclick: () => tap(i) }); b.setAttribute('aria-pressed', on(i)); return b; }));
+  const C = ['sky', 'pink', 'butter', 'peach', 'mint', 'lilac']; // 每種餐點一個顏色，照「飯、麵還是湯」的順序
+  const tone = (d) => C[d ? E.KIND[d.id] : 0];
+  const chips = (box, names, on, tap) => box.replaceChildren(...names.map((t, i) => { const b = el('button', { className: C[i % 6], textContent: t, onclick: () => tap(i) }); b.setAttribute('aria-pressed', on(i)); return b; }));
 
   const MAP = { 豆漿店蛋餅: '豆漿店', 早餐店漢堡蛋: '早餐店', 早餐店鐵板麵: '早餐店', 起司蛋吐司: '早餐店', 居酒屋串燒: '居酒屋', 漢堡套餐: '漢堡' };
+  // 菜名直接搜可能找不到店的，改搜哪種店
+  const SHOP = [[/餐盒|五穀飯便當|溫野菜/, '健康餐盒'], [/波奇碗/, '波奇碗'], [/沙拉/, '沙拉'], [/義大利麵|燉飯|千層麵|通心粉/, '義大利麵'], [/[^養烤]三明治$|貝果|帕尼尼|早午餐|酪梨吐司|燕麥碗/, '早午餐'], [/^番茄鍋|^昆布鍋/, '涮涮鍋'], [/鮭魚排|紅酒燉|濃湯|羅宋湯/, '西餐廳'], [/德國|德式/, '德國料理'], [/西班牙/, '西班牙料理'], [/塔可|墨西哥/, '墨西哥料理'],
+    [/口袋餅|鷹嘴豆|土耳其|中東/, '中東料理'], [/叻沙|椰漿|粿條|福建炒蝦|娘惹|馬來|新加坡/, '星馬料理'], [/菲律賓/, '菲律賓料理'], [/緬甸/, '緬甸料理'], [/尼泊爾/, '尼泊爾料理']];
   function findText(d) {
     if (d.name.startsWith('超商')) return '便利商店';
     if (atHome(d)) return '';
-    return MAP[d.name] || d.name.split('配')[0].replace('平價', '');
+    return MAP[d.name] || { 尼: '印尼料理', 印: '印度料理' }[d.from[0]] || (SHOP.find((x) => x[0].test(d.name)) || [])[1] || d.name.split('配')[0].replace('平價', '');
   }
   const mapUrl = (q) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
   const atHome = (d) => d.feat.includes('z') && !d.name.startsWith('超商');
@@ -67,15 +70,19 @@
     if (atHome(d)) return '隨時可以';
     if (d.close >= 2880) return '24 小時都有';
     const at = d.close % 1440, left = (at - ctx.t + 1440) % 1440;
-    if (left < 60) return `${hhmm(at)} 就關，快去`;
+    if (left < 60) return `${hhmm(at)} 就關`;
     return at < 300 ? `開到半夜 ${at ? hhmm(at) : '12 點'}` : at < 720 && ctx.t >= 720 ? `開到明早 ${hhmm(at)}` : `通常開到 ${hhmm(at)}`;
   }
   const waitText = (d) => (atHome(d) ? '在家弄' : ['', '買了就走', '要等一下', '要專程去'][d.eff]);
 
   const avoid = (m) => ['牛', '豬', '海鮮', '辣', '葷的'].filter((x, i) => m >> i & 1).join('、');
-  function why(d) { // 只講查得到的理由，沒有就不寫
-    if (d.price > ctx.cap) return '這時間沒有符合預算的了，先放寬預算。';
-    if (ctx.want && !(E.BITS[d.id] & ctx.want)) return `這時間沒有別的「${E.WANT[want][0]}」了，先放寬。`;
+  function why(three) { // 湊不到三道、放寬過的先講，不然就講其中一道的理由
+    if (ctx.from && three.some((d) => !(E.TYPE[d.id] & ctx.from))) return `這時間沒有別的「${E.FROM[from][0]}」了，先補別類的。`;
+    if (three.some((d) => d.price > ctx.cap)) return '這時間符合預算的不夠三道，先放寬預算。';
+    if (ctx.want && three.some((d) => !(E.BITS[d.id] & ctx.want))) return `這時間沒有別的「${E.WANT[want][0]}」了，先放寬。`;
+    return three.map((d) => [d.name, reason(d)]).filter((x) => x[1]).map((x) => x.join('：'))[0] || '';
+  }
+  function reason(d) { // 只講查得到的理由，沒有就不寫
     const out = [], ate = db.log.filter((x) => x.name in byName).map((x) => ({ ...x, feat: E.dishes[byName[x.name]].feat })), last = ate.slice(-14);
     if (db.pro) {
       const same = ate.filter((x) => x.name === d.name), fav = [...d.feat].filter((k) => !'edvtz'.includes(k)).map((k) => [last.filter((x) => x.feat.includes(k)).length, E.FEAT[k]]).sort((a, b) => b[0] - a[0])[0];
@@ -85,19 +92,20 @@
       const gap = ctx.day - Math.max(0, ...ate.filter((x) => x.feat.includes(k)).map((x) => x.day));
       if (d.feat.includes(k) && gap > 2 && gap < 30) out.push(`你 ${gap} 天沒吃${k === 'r' ? '米飯' : '麵'}了`);
     }
-    if (d.close < 2880 && E.dishes.filter((x) => E.isOpen(x.id, ctx.t)).length < 35) out.push('這時間開著的店不多，這個通常有');
+    if (d.close < 2880 && E.dishes.filter((x) => E.isOpen(x.id, ctx.t)).length < 150) out.push('這時間開著的店不多，這個通常有');
     return out.length ? out.slice(0, 2).join('，') + '。' : '';
   }
 
   // 牛和馬：選好了就開心，沒得吃就睡著；用哪一版，哪一隻就大一點
   function drawDuo() {
-    const mood = { hello: 'look', now: entry() ? 'happy' : now < 0 && db.diet !== null ? 'sleep' : 'look', log: db.log.length ? 'happy' : 'sleep', set: 'look' };
+    const mood = { hello: 'look', now: entry() ? 'happy' : !trio.length && db.diet !== null ? 'sleep' : 'look', log: db.log.length ? 'happy' : 'sleep', set: 'look' };
     for (const p in mood) {
       const page = $('p-' + p); page.classList.toggle('pro', db.pro);
       for (const who of ['cow', 'horse']) { const img = page.querySelector('.' + who), src = `img/${who}-${mood[p]}.webp`; if (img.getAttribute('src') !== src) img.src = src; }
     }
   }
   const still = matchMedia('(prefers-reduced-motion:reduce)');
+  const slide = () => (still.matches ? 'auto' : 'smooth');
   const move = (...transform) => { if (!still.matches) document.querySelectorAll('#p-now .cow,#p-now .horse').forEach((x) => x.animate({ transform }, { duration: 480, easing: 'ease-in-out' })); };
 
   function drawCard(print) {
@@ -118,43 +126,51 @@
       if (q) act.append(el('a', { className: 'go', href: mapUrl(q), target: '_blank', rel: 'noopener', textContent: cvs ? '找附近的超商' : '再開一次地圖' }));
       act.append(el('button', { className: 'sub', textContent: '反悔，重選', onclick: () => { db.log = db.log.filter((x) => x !== done); load(); save(); start(); drawAll(true); } }));
       slip.append(el('p', { className: 'why', textContent: (cvs ? '超商通常 24 小時都開。' : q ? '先看地圖上有沒有開。' : '家裡弄就好，材料超商買得到。') + (done.no ? `${q ? '點的時候' : '材料'}避開${avoid(done.no)}。` : '') }), act);
-    } else if (now < 0) {
+    } else if (!trio.length) {
       slip.append(patch('lilac', el('p', { className: 'when', textContent: '都看過一輪了' }), el('h2', { className: 'dish', textContent: '沒別的了', style: 'margin:2px 0 0' })), el('p', { className: 'why', textContent: '放寬預算或想吃的方向，或從剛剛換掉的挑一個。' }), el('div', { className: 'act' }, el('button', { className: 'key', textContent: '重新來一輪', onclick: () => { start(); drawAll(true); } })), old());
     } else {
-      const d = E.dishes[now], h = Math.floor(ctx.t / 60), q = d.name.startsWith('超商') ? '' : findText(d); // 要去店裡的，按下去同時打卡和開地圖
-      slip.append(
-        patch(tone(d), el('p', { className: 'when', textContent: (h >= 5 && h < 11 ? '這一餐吃' : h >= 11 && h < 16 ? '中午吃' : '今晚吃') + (ctx.diet ? `（避開${avoid(ctx.diet)}）` : '') }),
-        el('h2', { className: 'dish', textContent: d.name, style: `--len:${d.name.length}` }),
-        el('div', { className: 'facts' }, el('span', { textContent: `約 ${d.price} 元` }), el('span', { textContent: waitText(d) }), el('span', { textContent: openText(d) }))),
-        el('p', { className: 'why', textContent: line }),
-        el('div', { className: 'act pair' },
-          q ? el('a', { className: 'key', id: 'yes', href: mapUrl(q), target: '_blank', rel: 'noopener', onclick: yes }, '就吃這個', el('small', { textContent: '順便開地圖找店' })) : el('button', { className: 'key', id: 'yes', textContent: '就吃這個', onclick: yes }),
-          el('button', { className: 'sub', id: 'no', textContent: '換一個', onclick: no })), old());
+      const h = Math.floor(ctx.t / 60), only = [from ? E.FROM[from][0] : '', ctx.diet ? `避開${avoid(ctx.diet)}` : ''].filter(Boolean).join('，');
+      slip.append(el('p', { className: 'when', textContent: (h >= 5 && h < 11 ? '這一餐吃哪個？' : h >= 11 && h < 16 ? '中午吃哪個？' : '今晚吃哪個？') + (only ? `（${only}）` : '') }), ...trio.map(pick),
+        el('div', { className: 'act pair' }, el('button', { className: 'sub', id: 'no', textContent: '換一批', onclick: no }), el('button', { className: 'sub', textContent: '選類別', onclick: () => $('tune').scrollIntoView({ behavior: slide() }) })), el('p', { className: 'why', textContent: line }), all(), old());
     }
     c.replaceChildren(slip);
   }
 
-  const drop = () => { if (now >= 0) { sc[now] = -1e9; if (!gone.includes(now)) gone.push(now); } };
-  const old = () => { // 剛剛換掉的，點一下就回到那張
-    const list = gone.filter((i) => i !== now && E.allowed(i, ctx.diet)).reverse(), box = el('div', { className: 'old', hidden: !list.length }, '剛剛換掉的');
-    box.append(...list.map((i) => el('button', { className: tone(E.dishes[i]), textContent: `${E.dishes[i].name} ${E.dishes[i].price}`, onclick: () => { drop(); now = i; line = ''; drawCard(true); } })));
+  function pick(i, k) { // 三道各一塊，整塊都能按。要去店裡的，按下去同時打卡和開地圖
+    const d = E.dishes[i], q = d.name.startsWith('超商') ? '' : findText(d);
+    return el(q ? 'a' : 'button', { className: `patch pick ${tone(d)}`, onclick: () => yes(i), ...(k ? {} : { id: 'yes' }), ...(q ? { href: mapUrl(q), target: '_blank', rel: 'noopener' } : {}) },
+      el('span', { className: 'dish', textContent: d.name, style: `--len:${d.name.length}` }), el('span', { className: 'eat' }, '就吃', el('br'), '這個'),
+      el('span', { className: 'facts' }, ...[`約 ${d.price} 元`, waitText(d), openText(d)].map((t) => el('span', { textContent: t }))));
+  }
+  const drop = (i) => { sc[i] = -1e9; if (!gone.includes(i)) gone.push(i); };
+  // 清單裡的小塊，點一下就放到第一排，最後一排先收起來
+  const chip = (i, cut) => el('button', { className: tone(E.dishes[i]), textContent: `${E.dishes[i].name.replace(cut, '')} ${E.dishes[i].price}`, onclick: () => { if (trio.length > 2) drop(trio.pop()); trio.unshift(i); line = ''; drawCard(true); scrollTo({ top: 0, behavior: slide() }); } });
+  function all() { // 選了類別，可以攤開看這一類現在有的全部
+    const k = E.FROM[from][0], list = from ? E.dishes.filter((d) => E.TYPE[d.id] & E.FROM[from][1] && !trio.includes(d.id) && E.allowed(d.id, ctx.diet) && E.isOpen(d.id, ctx.t)) : [];
+    return el('details', { className: 'all', hidden: !list.length }, el('summary', { textContent: `${k}還有 ${list.length} 種，點開看全部` }), el('div', {}, ...list.map((d) => chip(d.id, k === '超商' ? k : ''))));
+  }
+  const old = () => { // 剛剛換掉的，可以回頭挑
+    const list = gone.filter((i) => !trio.includes(i) && E.allowed(i, ctx.diet)).reverse(), box = el('div', { className: 'old', hidden: !list.length }, '剛剛換掉的');
+    box.append(...list.map((i) => chip(i, '')));
     return box;
   };
-  function yes() {
-    const d = E.dishes[now];
-    if (gone.includes(now)) E.unskip(S, 0, now, ctx);
-    if (db.pro) E.learn(S, 0, now, 'yes');
+  function yes(i) {
+    const d = E.dishes[i];
+    if (S.out[i] === ctx.day) E.unskip(S, 0, i, ctx);
+    if (db.pro) E.learn(S, 0, i, 'yes');
     db.log.push({ at: Date.now(), day: today(), time: hhmm(mins()), name: d.name, price: d.price, no: ctx.diet }); db.log = db.log.slice(-5000); /* 十幾年份 */
-    S.last[now] = today(); want = 0; keep(); drawAll(); move('none', 'translateY(-16px) scale(.97,1.04)', 'none', 'translateY(-6px)', 'none');
+    S.last[i] = today(); from = want = 0; keep(); drawAll(); move('none', 'translateY(-16px) scale(.97,1.04)', 'none', 'translateY(-6px)', 'none');
   }
   function no() {
-    if (!gone.includes(now)) { E.skip(S, 0, now, ctx, sc); keep(); } // 回頭看過的，再換掉一次不重複扣分
-    drop(); next(); drawCard(true); move('none', 'rotate(-5deg)', 'rotate(5deg)', 'rotate(-4deg)', 'none'); // 搖搖頭
+    for (const i of trio) { if (S.out[i] !== ctx.day) E.skip(S, 0, i, ctx, sc); drop(i); } // 今天換掉過的，再換一次不重複扣分
+    keep(); next(); drawCard(true); move('none', 'rotate(-5deg)', 'rotate(5deg)', 'rotate(-4deg)', 'none'); // 搖搖頭
   }
 
   function drawTune() {
-    chips($('want'), E.WANT.map((w) => w[0]), (i) => i === want, (i) => { want = i; next(); drawTune(); drawCard(true); });
-    chips($('cap'), E.CAP.map((x) => x[0].replace(' ', ' 元')), (i) => i === db.cap, (i) => { db.cap = i; save(); next(); drawTune(); drawCard(true); });
+    const tap = (set) => (i) => { set(i); next(); drawTune(); drawCard(true); scrollTo({ top: 0, behavior: slide() }); }; // 按鈕在下面，換好了回到上面看三道
+    chips($('from'), E.FROM.map((x) => x[0]), (i) => i === from, tap((i) => { from = i; }));
+    chips($('want'), E.WANT.map((w) => w[0]), (i) => i === want, tap((i) => { want = i; }));
+    chips($('cap'), E.CAP.map((x) => x[0].replace(' ', ' 元')), (i) => i === db.cap, tap((i) => { db.cap = i; save(); }));
     $('mates').hidden = !db.pro;
     chips($('mate'), E.DIET.map((d) => d[0]), (i) => !!(mate >> i & 1), (i) => { mate ^= 1 << i; begin(); drawTune(); drawCard(true); });
   }
@@ -188,7 +204,7 @@
     const t = E.KEYS.map((k, i) => [S.taste[i], E.FEAT[k], k]).filter((x) => !'v'.includes(x[2]) && Math.abs(x[0]) >= 6).sort((a, b) => b[0] - a[0]);
     const likes = t.filter((x) => x[0] > 0).slice(0, 3).map((x) => x[1]), hates = t.filter((x) => x[0] < 0).slice(-3).map((x) => x[1]);
     $('plans').replaceChildren(el('h2', { textContent: '牛版、馬版' }), el('p', { textContent: '試用期兩種都能用，不收錢，點一下就換。' }),
-      el('div', { className: 'plans' }, plan(false, '牛版', '免費', ['打開就有答案', '避開忌口，還有最近吃過、換掉的', '只推這時間通常有開的', '換幾次都可以，也能回頭挑']), plan(true, '馬版', '付費，試用中', ['牛版有的都有', '記得你的口味，越用越準', '會問上一餐好不好吃', '有人一起吃，先避開他們的忌口'])),
+      el('div', { className: 'plans' }, plan(false, '牛版', '免費', ['打開就有三道可以挑', '避開忌口，還有最近吃過、換掉的', '只推這時間通常有開的', '換幾次都可以，也能回頭挑']), plan(true, '馬版', '付費，試用中', ['牛版有的都有', '記得你的口味，越用越準', '會問上一餐好不好吃', '有人一起吃，先避開他們的忌口'])),
       ...(db.pro ? [el('p', { style: 'margin-top:12px', textContent: likes.length || hates.length ? `目前覺得你${likes.length ? `喜歡${likes.join('、')}` : ''}${likes.length && hates.length ? '，' : ''}${hates.length ? `不太愛${hates.join('、')}` : ''}。` : '還不認識你的口味，多打幾天卡就會準。' })] : []));
   }
   function setPro(on) {
@@ -212,7 +228,7 @@
   let sure = 0;
   $('wipe').onclick = () => {
     if (Date.now() - sure > 5000) { sure = Date.now(); $('wipe').textContent = '再按一次就清掉'; $('wipe-t').textContent = '清掉就找不回來了。'; setTimeout(() => { $('wipe').textContent = '全部清掉'; $('wipe-t').textContent = '清掉出勤卡、口味和忌口。'; }, 5000); return; }
-    db = fresh(); sure = 0; want = 0; save(); load(); start(); drawAll(); go('now');
+    db = fresh(); sure = 0; from = want = 0; save(); load(); start(); drawAll(); go('now');
   };
 
   // 別的分頁或雲端（cloud.js）換了紀錄，就重讀一次
@@ -220,8 +236,8 @@
   addEventListener('storage', (e) => { if (e.key === KEY) reread(); });
   addEventListener('niuma:cloud', reread);
 
-  // 換天或放太久再打開，就重新想一道
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !entry() && (ctx.day !== today() || Date.now() - startedAt > 6e5)) { want = 0; start(); drawAll(true); } });
+  // 換天或放太久再打開，就重新想三道
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !entry() && (ctx.day !== today() || Date.now() - startedAt > 6e5)) { from = want = 0; start(); drawAll(true); } });
   // 登入了才能用。沒登入過，或舊版登入過、還沒按同意的，先到登入畫面（登入在 cloud.js）
   let hello = true; try { hello = !localStorage.getItem('niuma-v1-cloud') || !localStorage.getItem('niuma-v1-ok'); } catch { /* 存不了東西的手機，登入也記不住 */ }
   addEventListener('niuma:hello', () => go('hello'));
