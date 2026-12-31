@@ -222,6 +222,7 @@
     for (const k of ['hello', 'now', 'log', 'set']) $('p-' + k).hidden = k !== p;
     document.querySelectorAll('nav button').forEach((b) => (b.dataset.go === p ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
     scrollTo(0, 0);
+    if (p === 'now' && can && !localStorage.getItem(PUT)) offer();
   }
   document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => { if (b.dataset.go === 'now') drawAll(); go(b.dataset.go); }));
   $('ver').onclick = () => go('set');
@@ -230,6 +231,35 @@
     if (Date.now() - sure > 5000) { sure = Date.now(); $('wipe').textContent = '再按一次就清掉'; $('wipe-t').textContent = '清掉就找不回來了。'; setTimeout(() => { $('wipe').textContent = '全部清掉'; $('wipe-t').textContent = '清掉出勤卡、口味和忌口。'; }, 5000); return; }
     db = fresh(); sure = 0; from = want = 0; save(); load(); start(); drawAll(); go('now');
   };
+
+  // ---- 裝到手機桌面：第一次開飯時問一次，之後在設定裡 ----
+  const UA = navigator.userAgent, iPhone = /iPhone/.test(UA), PUT = 'niuma-v1-put', box = $('put');
+  const inside = navigator.standalone || matchMedia('(display-mode:standalone)').matches, can = !inside && /iPhone|Android/.test(UA); // inside：已經是從桌面圖示打開的
+  const SHARE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 6.5 12 3l4 3.5M8 10H5v11h14V10h-3"/></svg>';
+  const STEPS = iPhone ? [/CriOS/.test(UA) ? `按網址列右邊的分享 ${SHARE}` : `按下面的分享 ${SHARE}，沒看到就先按 ⋯`, '往下滑，按「加入主畫面」', '有「打開為網頁 App」就關掉，再按「加入」']
+    : /SamsungBrowser|EdgA|OPR|Firefox/.test(UA) ? ['打開瀏覽器的選單', '找「安裝」或「新增到主畫面」', '找不到，就改用 Chrome 打開這個網址'] : ['按 Chrome 右上角的 ⋮', '按「安裝並建立捷徑」，有的叫「加到主畫面」', '按「安裝」'];
+  let ask = null; // Android 的瀏覽器準備好安裝視窗，會先交給我們，等他按了再叫出來
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ask = e; });
+  function put(title, text, list, ...buttons) {
+    box.replaceChildren(el('img', { src: 'img/icon-192.png', alt: '' }), el('h2', { textContent: title }), ...(list ? [el('ol', {}, ...list.map((t) => el('li', { innerHTML: t })))] : []), el('p', { textContent: text }), el('div', { className: buttons[1] ? 'act pair' : 'act' }, ...buttons));
+    if (!box.open) box.showModal();
+  }
+  const shut = (textContent, className) => el('button', { className, textContent, onclick: () => box.close() });
+  const teach = () => put('這樣放到手機桌面', iPhone ? '「打開為網頁 App」開著的話，登入可能會卡住。' : '無痕視窗不能裝，要用一般視窗打開。', STEPS, shut('知道了', 'key'));
+  const offer = () => (iPhone ? teach() : put('把牛馬裝到手機桌面？', '之後點圖示就開，不用再找網址。', null, el('button', { className: 'key', textContent: '安裝', onclick: install }), shut('先不用', 'sub')));
+  async function install() {
+    this.disabled = true;
+    for (let i = 0; i < 30 && !ask; i++) await new Promise((f) => setTimeout(f, 100)); // 剛打開的頭幾秒，瀏覽器可能還沒準備好
+    try {
+      await ask.prompt(); const { outcome } = await ask.userChoice; ask = null;
+      if (outcome === 'accepted') put('正在裝，幾秒就好', '桌面沒看到的話，到手機的「應用程式」裡找「牛馬飲食」，按住拉到桌面。', null, shut('知道了', 'key')); else box.close();
+    } catch { teach(); } // 瀏覽器沒給安裝視窗，教他自己按
+  }
+  box.onclose = () => localStorage.setItem(PUT, 1);
+  $('put-set').hidden = !can; $('put-go').onclick = offer;
+  if (inside) try { localStorage.setItem(PUT, 1); } catch { /* 存不了就算了 */ }
+  if (iPhone) document.querySelector('link[rel=manifest]').remove(); // 有它的話，圖示會自成一個 App，跟 Safari 的登入分開，Google 登入可能卡住
+  if (navigator.standalone) $('tip').textContent = '這裡登不進去的話，長按桌面圖示刪掉，再加一次，記得把「打開為網頁 App」關掉。';
 
   // 別的分頁或雲端（cloud.js）換了紀錄，就重讀一次
   const reread = () => { db = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; load(); start(); drawAll(); };
