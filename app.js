@@ -64,14 +64,17 @@
   const tone = (d) => C[d ? E.KIND[d.id] : 0];
   const chips = (box, names, on, tap) => box.replaceChildren(...names.map((t, i) => { const b = el('button', { className: C[i % 6], textContent: t, onclick: () => tap(i) }); b.setAttribute('aria-pressed', on(i)); return b; }));
 
-  const MAP = { 豆漿店蛋餅: '豆漿店', 早餐店漢堡蛋: '早餐店', 早餐店鐵板麵: '早餐店', 起司蛋吐司: '早餐店', 居酒屋串燒: '居酒屋', 漢堡套餐: '漢堡' };
+  const MAP = { 豆漿店蛋餅: '豆漿店', 早餐店漢堡蛋: '早餐店', 早餐店鐵板麵: '早餐店', 起司蛋吐司: '早餐店', 居酒屋串燒: '居酒屋', 漢堡套餐: '漢堡',
+    自助百匯吃到飽: 'Buffet 吃到飽', 飯店百匯吃到飽: '飯店 Buffet', 日料百匯吃到飽: '日式 Buffet', 牛排配自助吧: '牛排館', 和風牛排套餐: '日式牛排', 海陸雙拼排餐: '牛排 龍蝦', 香煎鴨胸排餐: '法式餐酒館', 油封鴨腿: '法式餐酒館', 餐酒館料理: '餐酒館', 法式套餐: '法式餐廳', 法式無菜單料理: '法式餐廳', 義式套餐料理: '義大利餐廳', 美式拼盤大餐: '美式餐廳', 美式龍蝦堡: '龍蝦堡', 香煎魚排套餐: '西餐廳', 蔬食排餐套餐: '蔬食餐廳', 素食合菜: '素食餐廳', 生蠔拼盤: '生蠔',
+    台菜合菜: '台菜餐廳', 台菜桌菜: '台菜餐廳', 宴席桌菜: '宴會餐廳', 客家合菜: '客家菜', 泰式合菜: '泰式料理', 海鮮合菜: '海鮮餐廳', 飯店中餐合菜: '飯店 中餐廳', 活蝦料理: '活蝦餐廳', 螃蟹料理: '螃蟹 海鮮餐廳', 鮑魚海味桌菜: '粵菜餐廳', 粵菜合菜: '粵菜餐廳', 港式海鮮大餐: '港式海鮮餐廳',
+    日式合菜: '日本料理', 握壽司配生魚片: '日本料理 壽司', 頂級海鮮丼: '海鮮丼', 頂級和牛燒肉: '和牛燒肉', 高級鐵板燒: '鐵板燒', 韓定食: '韓式料理', 韓式牛排骨: '韓式烤肉', 泰式海鮮大餐: '泰式料理', 月亮蝦餅配炒飯: '泰式料理', 土耳其烤肉拼盤: '土耳其料理' };
   // 菜名直接搜可能找不到店的，改搜哪種店
-  const SHOP = [[/餐盒|五穀飯便當|溫野菜/, '健康餐盒'], [/波奇碗/, '波奇碗'], [/沙拉/, '沙拉'], [/義大利麵|燉飯|千層麵|通心粉/, '義大利麵'], [/[^養烤]三明治$|貝果|帕尼尼|早午餐|酪梨吐司|燕麥碗/, '早午餐'], [/^番茄鍋|^昆布鍋/, '涮涮鍋'], [/鮭魚排|紅酒燉|濃湯|羅宋湯/, '西餐廳'], [/德國|德式/, '德國料理'], [/西班牙/, '西班牙料理'], [/塔可|墨西哥/, '墨西哥料理'],
+  const SHOP = [[/餐盒|五穀飯便當|溫野菜/, '健康餐盒'], [/牛排套餐|牛小排套餐|戰斧|熟成牛排/, '牛排館'], [/波奇碗/, '波奇碗'], [/沙拉/, '沙拉'], [/義大利麵|燉飯|千層麵|通心粉/, '義大利麵'], [/[^養烤]三明治$|貝果|帕尼尼|早午餐|酪梨吐司|燕麥碗/, '早午餐'], [/^番茄鍋|^昆布鍋/, '涮涮鍋'], [/鮭魚排|紅酒燉|濃湯|羅宋湯/, '西餐廳'], [/德國|德式/, '德國料理'], [/西班牙/, '西班牙料理'], [/塔可|墨西哥/, '墨西哥料理'],
     [/口袋餅|鷹嘴豆|土耳其|中東/, '中東料理'], [/叻沙|椰漿|粿條|福建炒蝦|娘惹|馬來|新加坡/, '星馬料理'], [/菲律賓/, '菲律賓料理'], [/緬甸/, '緬甸料理'], [/尼泊爾/, '尼泊爾料理']];
   function findText(d) {
     if (d.name.startsWith('超商')) return '便利商店';
     if (atHome(d)) return '';
-    return MAP[d.name] || { 尼: '印尼料理', 印: '印度料理' }[d.from[0]] || (SHOP.find((x) => x[0].test(d.name)) || [])[1] || d.name.split('配')[0].replace('平價', '');
+    return MAP[d.name] || { 尼: '印尼料理', 印: '印度料理' }[d.from[0]] || (SHOP.find((x) => x[0].test(d.name)) || [])[1] || d.name.split('配')[0].replace(/平價|合菜$|套餐$/, '');
   }
   const mapUrl = (q) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
   const atHome = (d) => d.feat.includes('z') && !d.name.startsWith('超商');
@@ -120,7 +123,8 @@
   const move = (...transform) => { if (!still.matches) for (const x of herd.children) x.animate({ transform }, { duration: 480, easing: 'ease-in-out' }); };
 
   // 幾個人就趴幾隻：大人是牛或馬，小朋友是小牛或小馬，先坐大人中間，再坐兩邊。新來的從上面掉下來，旁邊的讓位
-  const herd = $('herd'), SIZE = { cow: [620, 548], horse: [560, 589], calf: [440, 429], foal: [380, 507] };
+  // 第一隻大的是 logo 的樣子，其他的抽顏色，一起趴的都不同色。圖檔是 cow2、cow3…
+  const herd = $('herd'), SIZE = { cow: [620, 548], horse: [560, 589], calf: [440, 429], foal: [380, 507] }, SKIN = { cow: [2, 3, 4, 5, 6], horse: [2, 3, 4, 5, 6], calf: [2, 3, 4, 5], foal: [2, 3, 4, 5] };
   function drawHerd(mood) {
     herd.dataset.mood = mood;
     const page = $('p-now'), [big, small] = db.pro ? ['horse', 'foal'] : ['cow', 'calf']; page.classList.toggle('pro', db.pro);
@@ -128,11 +132,15 @@
     const gaps = [...Array(who.a + 1)].map(() => []), turn = [...gaps.keys()].slice(1, -1).concat(who.a, 0);
     for (let j = 0; j < who.k; j++) gaps[turn[j % turn.length]].push(small + j);
     const names = gaps.flatMap((g, i) => (i ? [big + (i - 1), ...g] : g)), old = new Map([...herd.children].filter((x) => x.name).map((x) => [x.name, { x, at: x.offsetLeft + x.offsetWidth / 2, w: x.offsetWidth }]));
-    const face = (x, m) => { const src = `img/${x.className}-${m}.webp`; if (x.getAttribute('src') !== src) x.src = src; };
-    const born = [], now = names.map((name) => {
-      if (old.has(name)) return old.get(name).x;
-      const kind = name.replace(/\d/, ''), [width, height] = SIZE[kind], x = el('img', { name, className: kind, alt: '', width, height }); born.push(x); return x;
-    });
+    const face = (x, m) => { const src = `img/${x.className}${x.dataset.c}-${m}.webp`; if (x.getAttribute('src') !== src) x.src = src; };
+    const born = [], now = [];
+    for (const name of names) {
+      const o = old.get(name); if (o) { now.push(o.x); continue; }
+      const kind = name.replace(/\d/, ''), [width, height] = SIZE[kind], x = el('img', { name, className: kind, alt: '', width, height }), left = SKIN[kind].filter((c) => ![...now, ...herd.children].some((y) => y.name && y.className === kind && y.dataset.c === String(c)));
+      x.dataset.c = name === big + 0 ? '' : left[Math.floor(Math.random() * left.length)];
+      for (const m of ['look', 'happy']) new Image().src = `img/${kind}${x.dataset.c}-${m}.webp`; // 先載好，換表情才不會閃一下
+      born.push(x); now.push(x);
+    }
     const bye = [...old.values()].filter(({ x }) => !now.includes(x)); // 走掉的：跳起來不見
     for (const { x, at, w } of bye) { x.name = ''; x.style.cssText = `position:absolute;left:${at - w / 2}px;width:${w}px`; if (still.matches) x.remove(); else x.animate({ transform: ['none', 'translateY(-70px) scale(.9)'], opacity: [1, 0] }, { duration: 260, easing: 'ease-in', fill: 'forwards' }).onfinish = () => x.remove(); }
     herd.replaceChildren(...now, ...(still.matches ? [] : bye.map((o) => o.x)));
@@ -322,5 +330,5 @@
   let hello = true; try { hello = !localStorage.getItem('niuma-v1-cloud') || !localStorage.getItem('niuma-v1-ok'); } catch { /* 存不了東西的手機，登入也記不住 */ }
   addEventListener('niuma:hello', () => go('hello'));
   save(); start(); drawAll(); go(hello ? 'hello' : 'now');
-  for (const n of ['cow-happy', 'horse-happy', 'calf-happy', 'calf-look', 'foal-happy', 'foal-look']) new Image().src = `img/${n}.webp`; // 先載好，選好的時候才不會閃一下
+  for (const n of ['cow-happy', 'horse-happy']) new Image().src = `img/${n}.webp`; // 先載好，選好的時候才不會閃一下
 }
