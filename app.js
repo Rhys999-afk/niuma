@@ -15,6 +15,15 @@
   const mins = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
   const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
+  // 幾個人一起吃：大人、小朋友、兩個人以上時的預算。只記在這支手機，不跟紀錄一起存
+  const WHO = 'niuma-v1-who', alone = { a: 1, k: 0, cap: 4 }, STEP = [0, 1, 2, 4, 5, 6, 3]; // STEP：預算從便宜到貴，最後是「不管」
+  let who = { ...alone };
+  try { who = { ...who, ...JSON.parse(localStorage.getItem(WHO)) }; } catch { /* 讀不到就當一個人 */ }
+  const keepWho = () => { try { localStorage.setItem(WHO, JSON.stringify(who)); } catch { /* 存不了，這次還是能用 */ } };
+  const people = () => who.a + who.k, cap = () => (people() > 1 ? who.cap : db.cap);
+  const setCap = (i) => { if (people() > 1) { who.cap = i; keepWho(); } else { db.cap = i; save(); } };
+  const party = () => (who.k ? 4 : 0) + Math.min(people(), 3); // 一個人、兩個人、一群人，有沒有小朋友，推的不一樣
+
   // ---- 引擎需要的狀態 ----
   const S = { aff: new Int8Array(E.N), last: new Int32Array(E.N), out: new Int32Array(E.N), taste: new Int8Array(E.F) }, sc = new Float32Array(E.N);
   function load() {
@@ -40,12 +49,12 @@
     gone = []; mate = 0; startedAt = Date.now(); begin();
   }
   function begin() {
-    ctx = { t: mins(), day: today(), diet: db.diet | mate, eff: 3, rnd: Math.random, f: db.pro ? E.PRO : E.FREE };
+    ctx = { t: mins(), day: today(), diet: db.diet | mate | (who.k ? E.KID : 0), n: people(), eff: 3, rnd: Math.random, f: db.pro ? E.PRO : E.FREE };
     E.begin(S, 0, ctx, sc); for (const i of gone) sc[i] = -1e9;
     next();
   }
   function next() {
-    ctx.from = E.FROM[from][1]; ctx.want = E.WANT[want][1]; ctx.cap = E.CAP[db.cap][1];
+    ctx.from = E.FROM[from][1]; ctx.want = E.WANT[want][1]; [, ctx.cap, ctx.floor = 0] = E.CAP[cap()];
     trio = E.three(ctx, sc); line = why(trio.map((i) => E.dishes[i]));
   }
 
@@ -79,13 +88,14 @@
   function why(three) { // 湊不到三道、放寬過的先講，不然就講其中一道的理由
     if (ctx.from && three.some((d) => !(E.TYPE[d.id] & ctx.from))) return `這時間沒有別的「${E.FROM[from][0]}」了，先補別類的。`;
     if (three.some((d) => d.price > ctx.cap)) return '這時間符合預算的不夠三道，先放寬預算。';
+    if (three.some((d) => d.price <= ctx.floor)) return '這時間這個價位的不夠三道，先補便宜一點的。';
     if (ctx.want && three.some((d) => !(E.BITS[d.id] & ctx.want))) return `這時間沒有別的「${E.WANT[want][0]}」了，先放寬。`;
     return three.map((d) => [d.name, reason(d)]).filter((x) => x[1]).map((x) => x.join('：'))[0] || '';
   }
   function reason(d) { // 只講查得到的理由，沒有就不寫
     const out = [], ate = db.log.filter((x) => x.name in byName).map((x) => ({ ...x, feat: E.dishes[byName[x.name]].feat })), last = ate.slice(-14);
     if (db.pro) {
-      const same = ate.filter((x) => x.name === d.name), fav = [...d.feat].filter((k) => !'edvtz'.includes(k)).map((k) => [last.filter((x) => x.feat.includes(k)).length, E.FEAT[k]]).sort((a, b) => b[0] - a[0])[0];
+      const same = ate.filter((x) => x.name === d.name), fav = [...d.feat].filter((k) => !'edvtzyiqu'.includes(k)).map((k) => [last.filter((x) => x.feat.includes(k)).length, E.FEAT[k]]).sort((a, b) => b[0] - a[0])[0];
       if (same.some((x) => x.rate === 'good')) out.push('你說過這個好吃'); else if (same.length > 1) out.push(`你選過 ${same.length} 次`); else if (fav && fav[0] >= 4) out.push(`最近 ${last.length} 餐你有 ${fav[0]} 餐選${fav[1]}，所以先推這個`);
     }
     for (const k of 'rn') {
@@ -98,19 +108,50 @@
 
   // 牛和馬：選好了就開心，沒得吃就睡著；用哪一版，哪一隻就大一點
   function drawDuo() {
-    const mood = { hello: 'look', now: entry() ? 'happy' : !trio.length && db.diet !== null ? 'sleep' : 'look', log: db.log.length ? 'happy' : 'sleep', set: 'look' };
+    drawHerd(entry() ? 'happy' : !trio.length && db.diet !== null ? 'sleep' : 'look');
+    const mood = { hello: 'look', log: db.log.length ? 'happy' : 'sleep', set: 'look' };
     for (const p in mood) {
       const page = $('p-' + p); page.classList.toggle('pro', db.pro);
-      for (const who of ['cow', 'horse']) { const img = page.querySelector('.' + who), src = `img/${who}-${mood[p]}.webp`; if (img.getAttribute('src') !== src) img.src = src; }
+      for (const x of ['cow', 'horse']) { const img = page.querySelector('.' + x), src = `img/${x}-${mood[p]}.webp`; if (img.getAttribute('src') !== src) img.src = src; }
     }
   }
   const still = matchMedia('(prefers-reduced-motion:reduce)');
   const slide = () => (still.matches ? 'auto' : 'smooth');
-  const move = (...transform) => { if (!still.matches) document.querySelectorAll('#p-now .cow,#p-now .horse').forEach((x) => x.animate({ transform }, { duration: 480, easing: 'ease-in-out' })); };
+  const move = (...transform) => { if (!still.matches) for (const x of herd.children) x.animate({ transform }, { duration: 480, easing: 'ease-in-out' }); };
+
+  // 幾個人就趴幾隻：大人是牛或馬，小朋友是小牛或小馬，先坐大人中間，再坐兩邊。新來的從上面掉下來，旁邊的讓位
+  const herd = $('herd'), SIZE = { cow: [620, 548], horse: [560, 589], calf: [440, 429], foal: [380, 507] };
+  function drawHerd(mood) {
+    herd.dataset.mood = mood;
+    const page = $('p-now'), [big, small] = db.pro ? ['horse', 'foal'] : ['cow', 'calf']; page.classList.toggle('pro', db.pro);
+    if (page.hidden) return; // 看得到的時候才掉
+    const gaps = [...Array(who.a + 1)].map(() => []), turn = [...gaps.keys()].slice(1, -1).concat(who.a, 0);
+    for (let j = 0; j < who.k; j++) gaps[turn[j % turn.length]].push(small + j);
+    const names = gaps.flatMap((g, i) => (i ? [big + (i - 1), ...g] : g)), old = new Map([...herd.children].filter((x) => x.name).map((x) => [x.name, { x, at: x.offsetLeft + x.offsetWidth / 2, w: x.offsetWidth }]));
+    const face = (x, m) => { const src = `img/${x.className}-${m}.webp`; if (x.getAttribute('src') !== src) x.src = src; };
+    const born = [], now = names.map((name) => {
+      if (old.has(name)) return old.get(name).x;
+      const kind = name.replace(/\d/, ''), [width, height] = SIZE[kind], x = el('img', { name, className: kind, alt: '', width, height }); born.push(x); return x;
+    });
+    const bye = [...old.values()].filter(({ x }) => !now.includes(x)); // 走掉的：跳起來不見
+    for (const { x, at, w } of bye) { x.name = ''; x.style.cssText = `position:absolute;left:${at - w / 2}px;width:${w}px`; if (still.matches) x.remove(); else x.animate({ transform: ['none', 'translateY(-70px) scale(.9)'], opacity: [1, 0] }, { duration: 260, easing: 'ease-in', fill: 'forwards' }).onfinish = () => x.remove(); }
+    herd.replaceChildren(...now, ...(still.matches ? [] : bye.map((o) => o.x)));
+    for (const x of now) if (!born.includes(x) || still.matches) face(x, mood);
+    if (still.matches) return;
+    for (const [name, o] of old) if (names.includes(name)) { const dx = o.at - o.x.offsetLeft - o.x.offsetWidth / 2, k = o.w / o.x.offsetWidth; if (dx || k !== 1) o.x.animate({ transform: [`translateX(${dx}px) scale(${k})`, 'none'] }, { duration: 260, easing: 'ease-out', composite: 'add' }); }
+    born.forEach((x, i) => {
+      face(x, 'happy'); x.style.opacity = 0;
+      const top = -herd.offsetTop - herd.offsetHeight - 40, soft = 'ease-in-out';
+      x.decode().catch(() => {}).then(() => setTimeout(() => {
+        x.style.opacity = '';
+        x.animate([{ transform: `translateY(${top}px) scale(.94,1.08)`, easing: 'cubic-bezier(.5,0,.9,.6)' }, { transform: 'scale(.94,1.08)', offset: 0.55, easing: 'ease-out' }, { transform: 'scale(1.14,.8)', offset: 0.67, easing: soft }, { transform: 'translateY(-9px) scale(.97,1.05)', offset: 0.83, easing: soft }, { transform: 'none' }], 760).onfinish = () => face(x, herd.dataset.mood);
+      }, i * 140));
+    });
+  }
 
   function drawCard(print) {
     const c = $('card'), done = entry();
-    drawDuo(); $('tune').hidden = !!done || db.diet === null;
+    drawDuo(); $('tune').hidden = $('order').hidden = !!done || db.diet === null;
     const slip = el('div', { className: 'slip' + (print ? ' in' : '') }), patch = (cls, ...kids) => el('div', { className: 'patch ' + cls }, ...kids);
     if (db.diet === null) { // 第一次先問忌口
       let m = 0; const box = el('div', { className: 'chips' }); box.style.setProperty('--n', 3);
@@ -129,9 +170,9 @@
     } else if (!trio.length) {
       slip.append(patch('lilac', el('p', { className: 'when', textContent: '都看過一輪了' }), el('h2', { className: 'dish', textContent: '沒別的了', style: 'margin:2px 0 0' })), el('p', { className: 'why', textContent: '放寬預算或想吃的方向，或從剛剛換掉的挑一個。' }), el('div', { className: 'act' }, el('button', { className: 'key', textContent: '重新來一輪', onclick: () => { start(); drawAll(true); } })), old());
     } else {
-      const h = Math.floor(ctx.t / 60), only = [from ? E.FROM[from][0] : '', ctx.diet ? `避開${avoid(ctx.diet)}` : ''].filter(Boolean).join('，');
-      slip.append(el('p', { className: 'when', textContent: (h >= 5 && h < 11 ? '這一餐吃哪個？' : h >= 11 && h < 16 ? '中午吃哪個？' : '今晚吃哪個？') + (only ? `（${only}）` : '') }), ...trio.map(pick),
-        el('div', { className: 'act pair' }, el('button', { className: 'sub', id: 'no', textContent: '換一批', onclick: no }), el('button', { className: 'sub', textContent: '選類別', onclick: () => $('tune').scrollIntoView({ behavior: slide() }) })), el('p', { className: 'why', textContent: line }), all(), old());
+      const h = Math.floor(ctx.t / 60), only = avoid(ctx.diet);
+      slip.append(el('p', { className: only ? 'when' : 'when plain', textContent: (h >= 5 && h < 11 ? '這一餐吃哪個？' : h >= 11 && h < 16 ? '中午吃哪個？' : '今晚吃哪個？') + (only ? `（避開${only}）` : '') }), ...trio.map(pick),
+        el('div', { className: 'act' }, el('button', { className: 'sub', id: 'no', textContent: '換一批', onclick: no })), el('p', { className: 'why', textContent: line }), all(), old());
     }
     c.replaceChildren(slip);
   }
@@ -140,8 +181,9 @@
     const d = E.dishes[i], q = d.name.startsWith('超商') ? '' : findText(d);
     return el(q ? 'a' : 'button', { className: `patch pick ${tone(d)}`, onclick: () => yes(i), ...(k ? {} : { id: 'yes' }), ...(q ? { href: mapUrl(q), target: '_blank', rel: 'noopener' } : {}) },
       el('span', { className: 'dish', textContent: d.name, style: `--len:${d.name.length}` }), el('span', { className: 'eat' }, '就吃', el('br'), '這個'),
-      el('span', { className: 'facts' }, ...[`約 ${d.price} 元`, waitText(d), openText(d)].map((t) => el('span', { textContent: t }))));
+      el('span', { className: 'facts' }, ...(people() > 1 ? [`每人 ${d.price.toLocaleString()}`, `${people()} 人約 ${all4(d).toLocaleString()} 元`, openText(d).replace(/通常|半夜/, '')] : [`約 ${d.price} 元`, waitText(d), openText(d)]).map((t) => el('span', { textContent: t }))));
   }
+  const all4 = (d) => Math.round(d.price * (who.a + who.k / 2) / 10) * 10; // 全部人大約多少，小朋友算半個
   const drop = (i) => { sc[i] = -1e9; if (!gone.includes(i)) gone.push(i); };
   // 清單裡的小塊，點一下就放到第一排，最後一排先收起來
   const chip = (i, cut) => el('button', { className: tone(E.dishes[i]), textContent: `${E.dishes[i].name.replace(cut, '')} ${E.dishes[i].price}`, onclick: () => { if (trio.length > 2) drop(trio.pop()); trio.unshift(i); line = ''; drawCard(true); scrollTo({ top: 0, behavior: slide() }); } });
@@ -158,7 +200,7 @@
     const d = E.dishes[i];
     if (S.out[i] === ctx.day) E.unskip(S, 0, i, ctx);
     if (db.pro) E.learn(S, 0, i, 'yes');
-    db.log.push({ at: Date.now(), day: today(), time: hhmm(mins()), name: d.name, price: d.price, no: ctx.diet }); db.log = db.log.slice(-5000); /* 十幾年份 */
+    db.log.push({ at: Date.now(), day: today(), time: hhmm(mins()), name: d.name, price: d.price, no: ctx.diet & 31 }); db.log = db.log.slice(-5000); /* 十幾年份 */
     S.last[i] = today(); from = want = 0; keep(); drawAll(); move('none', 'translateY(-16px) scale(.97,1.04)', 'none', 'translateY(-6px)', 'none');
   }
   function no() {
@@ -167,10 +209,17 @@
   }
 
   function drawTune() {
-    const tap = (set) => (i) => { set(i); next(); drawTune(); drawCard(true); scrollTo({ top: 0, behavior: slide() }); }; // 按鈕在下面，換好了回到上面看三道
+    const tap = (set) => (i) => { set(i); next(); drawTune(); drawCard(true); scrollTo({ top: 0, behavior: slide() }); }; // 換好了回到上面看三道
+    for (const [id, key, min, max] of [['a', 'a', 1, 6], ['k', 'k', 0, 4]]) {
+      $(id).textContent = who[key];
+      for (const [b, d, end] of [[$(id + '-less'), -1, min], [$(id + '-more'), 1, max]]) { b.disabled = who[key] === end; b.onclick = () => { const was = party(); who[key] += d; keepWho(); if (party() !== was) begin(); drawTune(); drawCard(party() !== was); }; }
+    }
+    const at = STEP.indexOf(cap()), name = E.CAP[cap()][0];
+    $('tier').textContent = cap() === 3 ? '多少錢都可以' : `${people() > 1 ? '每人' : '一餐'} ${name.replace('1000', '1,000').replace(/ ?(內|以上)?$/, ' 元$1')}`;
+    $('less').disabled = !at; $('more').disabled = at === STEP.length - 1;
+    $('less').onclick = tap(() => setCap(STEP[at - 1])); $('more').onclick = tap(() => setCap(STEP[at + 1]));
     chips($('from'), E.FROM.map((x) => x[0]), (i) => i === from, tap((i) => { from = i; }));
     chips($('want'), E.WANT.map((w) => w[0]), (i) => i === want, tap((i) => { want = i; }));
-    chips($('cap'), E.CAP.map((x) => x[0].replace(' ', ' 元')), (i) => i === db.cap, tap((i) => { db.cap = i; save(); }));
     $('mates').hidden = !db.pro;
     chips($('mate'), E.DIET.map((d) => d[0]), (i) => !!(mate >> i & 1), (i) => { mate ^= 1 << i; begin(); drawTune(); drawCard(true); });
   }
@@ -222,14 +271,15 @@
     for (const k of ['hello', 'now', 'log', 'set']) $('p-' + k).hidden = k !== p;
     document.querySelectorAll('nav button').forEach((b) => (b.dataset.go === p ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
     scrollTo(0, 0);
+    if (p === 'now') drawDuo();
     if (p === 'now' && can && !localStorage.getItem(PUT)) offer();
   }
   document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => { if (b.dataset.go === 'now') drawAll(); go(b.dataset.go); }));
   $('ver').onclick = () => go('set');
   let sure = 0;
   $('wipe').onclick = () => {
-    if (Date.now() - sure > 5000) { sure = Date.now(); $('wipe').textContent = '再按一次就清掉'; $('wipe-t').textContent = '清掉就找不回來了。'; setTimeout(() => { $('wipe').textContent = '全部清掉'; $('wipe-t').textContent = '清掉出勤卡、口味和忌口。'; }, 5000); return; }
-    db = fresh(); sure = 0; from = want = 0; save(); load(); start(); drawAll(); go('now');
+    if (Date.now() - sure > 5000) { sure = Date.now(); $('wipe').textContent = '再按一次就清掉'; $('wipe-t').textContent = '清掉就找不回來了。'; setTimeout(() => { $('wipe').textContent = '全部清掉'; $('wipe-t').textContent = '清掉出勤卡、口味、忌口和人數。'; }, 5000); return; }
+    db = fresh(); who = { ...alone }; keepWho(); sure = 0; from = want = 0; save(); load(); start(); drawAll(); go('now');
   };
 
   // ---- 裝到手機桌面：第一次開飯時問一次，之後在設定裡 ----
@@ -262,7 +312,7 @@
   if (navigator.standalone) $('tip').textContent = '這裡登不進去的話，長按桌面圖示刪掉，再加一次，記得把「打開為網頁 App」關掉。';
 
   // 別的分頁或雲端（cloud.js）換了紀錄，就重讀一次
-  const reread = () => { db = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; load(); start(); drawAll(); };
+  const reread = () => { if (!localStorage.getItem(KEY)) { who = { ...alone }; keepWho(); } db = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; load(); start(); drawAll(); };
   addEventListener('storage', (e) => { if (e.key === KEY) reread(); });
   addEventListener('niuma:cloud', reread);
 
@@ -272,5 +322,5 @@
   let hello = true; try { hello = !localStorage.getItem('niuma-v1-cloud') || !localStorage.getItem('niuma-v1-ok'); } catch { /* 存不了東西的手機，登入也記不住 */ }
   addEventListener('niuma:hello', () => go('hello'));
   save(); start(); drawAll(); go(hello ? 'hello' : 'now');
-  for (const n of ['cow-happy', 'horse-happy']) new Image().src = `img/${n}.webp`; // 先載好，選好的時候才不會閃一下
+  for (const n of ['cow-happy', 'horse-happy', 'calf-happy', 'calf-look', 'foal-happy', 'foal-look']) new Image().src = `img/${n}.webp`; // 先載好，選好的時候才不會閃一下
 }
